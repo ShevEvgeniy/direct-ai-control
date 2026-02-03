@@ -1,0 +1,19 @@
+﻿{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Incident",
+  "type": "object",
+  "properties": {
+    "id": {"type": "integer"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "detector": {"type": "string"},
+    "severity": {"type": "string", "enum": ["WARN", "CRIT"]},
+    "scope_level": {"type": "string"},
+    "scope_ids": {"type": "object"},
+    "segment": {"type": "object"},
+    "window_current": {"type": "string"},
+    "window_baseline": {"type": "string"},
+    "evidence": {"type": "object"},
+    "status": {"type": "string", "enum": ["open", "resolved"]}
+  },
+  "required": ["id", "created_at", "detector", "severity", "scope_level", "scope_ids", "segment", "window_current", "window_baseline", "evidence", "status"]
+}

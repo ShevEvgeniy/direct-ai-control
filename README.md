@@ -1,4 +1,4 @@
-# direct-ai-control
+﻿# direct-ai-control
 
 MVP system for Yandex Direct management.
 
@@ -10,6 +10,7 @@ MVP system for Yandex Direct management.
 - Produce AI-assisted daily insights + structured recommendations
 - Web UI: Dashboard / Incidents / Recommendations
 - **No automatic changes to Direct (read-only)**
+- **Phase 1 строго read-only для Direct: никаких методов/эндпоинтов, которые меняют кампании/ставки/бюджеты (только чтение и генерация рекомендаций).**
 
 ### Phase 2 (later)
 - Approve-based applying changes via Direct API (pause/enable/bids/budget caps)
@@ -23,22 +24,28 @@ MVP system for Yandex Direct management.
 - Queue/Cache: Redis
 - Alerts: Telegram
 
-## Local development (planned)
-1) Copy env:
-   - Windows (PowerShell): `Copy-Item .env.example .env`
-   - macOS/Linux: `cp .env.example .env`
+## Local development
+1) Env files:
+- Copy root env: `.env.example` -> `.env`
+- Copy per-service envs:
+  - `apps/api/.env.example` -> `apps/api/.env`
+  - `apps/worker/.env.example` -> `apps/worker/.env`
+  - `apps/web/.env.example` -> `apps/web/.env`
 
 2) Run:
-   - `docker compose up -d --build`
+- `docker compose -f infra/docker-compose.yml up -d --build`
 
 3) Open:
 - Web: http://localhost:3000
 - API docs: http://localhost:8000/docs
 
-## Repo structure (planned)
+## Repo structure
 - apps/web      (Next.js UI)
 - apps/api      (FastAPI)
 - apps/worker   (scheduler + detectors + AI analyst)
 - packages/shared (schemas/types)
 - infra         (docker-compose, migrations)
 - docs          (specs)
+
+## Notes
+- Секреты: реальные токены не коммитить; использовать только `.env.example`, а `.env` уже в `.gitignore`.

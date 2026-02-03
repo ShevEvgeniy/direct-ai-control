@@ -1,0 +1,16 @@
+﻿{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KpiSnapshot",
+  "type": "object",
+  "properties": {
+    "id": {"type": "integer"},
+    "ts_start": {"type": "string", "format": "date-time"},
+    "ts_end": {"type": "string", "format": "date-time"},
+    "scope_level": {"type": "string"},
+    "scope_ids": {"type": "object"},
+    "segment": {"type": "object"},
+    "metrics": {"type": "object"},
+    "window": {"type": "string"}
+  },
+  "required": ["id", "ts_start", "ts_end", "scope_level", "scope_ids", "segment", "metrics", "window"]
+}

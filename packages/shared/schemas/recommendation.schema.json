@@ -1,0 +1,17 @@
+﻿{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Recommendation",
+  "type": "object",
+  "properties": {
+    "id": {"type": "integer"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "source": {"type": "string"},
+    "severity": {"type": "string", "enum": ["WARN", "CRIT"]},
+    "priority": {"type": "string", "enum": ["low", "medium", "high"]},
+    "scope": {"type": "object"},
+    "kpi_window": {"type": "object"},
+    "payload": {"type": "object"},
+    "status": {"type": "string", "enum": ["open", "resolved"]}
+  },
+  "required": ["id", "created_at", "source", "severity", "priority", "scope", "kpi_window", "payload", "status"]
+}
