@@ -1,0 +1,48 @@
+﻿services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: direct
+      POSTGRES_PASSWORD: direct
+      POSTGRES_DB: direct_ai
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+
+  api:
+    build:
+      context: ../apps/api
+    env_file:
+      - ../apps/api/.env
+    depends_on:
+      - postgres
+    ports:
+      - "8000:8000"
+
+  worker:
+    build:
+      context: ../apps/worker
+    env_file:
+      - ../apps/worker/.env
+    depends_on:
+      - postgres
+      - redis
+
+  web:
+    build:
+      context: ../apps/web
+    env_file:
+      - ../apps/web/.env
+    depends_on:
+      - api
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:
