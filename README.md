@@ -35,7 +35,10 @@ MVP system for Yandex Direct management.
 2) Run:
 - `docker compose -f infra/docker-compose.yml up -d --build`
 
-3) Open:
+3) Migrate:
+- `docker compose -f infra/docker-compose.yml exec api alembic upgrade head`
+
+4) Open:
 - Web: http://localhost:3000
 - API docs: http://localhost:8000/docs
 
