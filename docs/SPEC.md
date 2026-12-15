@@ -1,4 +1,12 @@
-# MVP Spec — direct-ai-control (Phase 1)
+# MVP Spec — direct-ai-control (Phases 0–1)
+
+## CRM conversions and manual pilot (Phases 0 and 0.1)
+
+- Diagnose CRM coverage in read-only mode over 28 complete days. Report missing IDs, incomplete samples and status histories by channel.
+- Prefer a verified native integration. Use a custom sender only for documented gaps. One sender owns each event.
+- Count the first qualification once per business request across leads and deals. Verify replay safety and reconcile two cycles before a manual network pilot.
+- Direct API access remains read-only through Phase 1. Phase 1 consumes verified outcomes for reporting. Monitoring development can proceed independently.
+- See [acceptance criteria](IMPLEMENTATION_PLAN.md) and [engineering backlog](BACKLOG.md).
 
 ## Goal
 Build a safe system that:
@@ -42,7 +50,7 @@ Build a safe system that:
 - Keyword expansion / negative keywords automation
 - Creative generation / A/B automation
 - Full ML bidding optimization
-- CRM offline conversions (can be Phase 2/3)
+- Duplicate CRM exports from the monitoring worker (delivery belongs to Phase 0)
 
 ## Architecture (monorepo)
 - /apps/web        Next.js UI
@@ -79,4 +87,4 @@ Build a safe system that:
   - CRIT: CR <= 0.4x baseline and clicks >= min_clicks
 - CPA spike:
   - WARN: CPA >= 1.5x baseline and conversions >= min_conversions
-  - CRIT: CPA >= 2.0x baseline and conversions >= min_conv_
+  - CRIT: CPA >= 2.0x baseline and conversions >= min_conversions
