@@ -73,8 +73,8 @@ class FakeCRM:
         else:
             rows, result_key = self.leads if method == 'crm.lead.list' else self.deals, None
             for key, value in params.get('filter', {}).items():
-                if key in ('ID', 'LEAD_ID'):
-                    rows = [row for row in rows if str(row.get(key)) in value]
+                if key in ('ID', '@ID', 'LEAD_ID'):
+                    rows = [row for row in rows if str(row.get(key.lstrip('@'))) in {str(item) for item in value}]
                 else:
                     rows = [row for row in rows if self.date_matches(row.get('DATE_CREATE'), key, value)]
         start = params.get('start', 0)
