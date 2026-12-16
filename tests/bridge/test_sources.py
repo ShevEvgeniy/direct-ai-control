@@ -190,4 +190,3 @@ def test_wrong_main_site_and_interrupted_stream(settings):
     session.wrong_site=False;session.broken=True
     with pytest.raises(SourceError,match='LOGS_STREAM_INVALID'):
         api.visits('2026-10-20','2026-12-15')
-

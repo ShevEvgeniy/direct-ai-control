@@ -263,4 +263,3 @@ class MetrikaSource:
             self.exports.append({'counter': counter, 'reused': reused, 'rows': count, 'parts': len(parts)})
         index.complete = True
         return index
-

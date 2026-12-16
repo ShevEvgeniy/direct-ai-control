@@ -49,7 +49,7 @@ def _ensure_local_config(path, defaults, journal_directory):
     existing = read_env(path)
     if existing.get('BRIDGE_HMAC_HEX'):
         return False
-    if directory.exists() and any(p.stat().st_size for p in directory.rglob('*.sqlite')):
+    if directory.exists() and any(directory.rglob('*.sqlite')):
         raise BridgeError('HMAC_MISSING_WITH_EXISTING_JOURNAL')
     if 'BRIDGE_HMAC_HEX' in existing:
         raise BridgeError('INVALID_HMAC_CONFIGURATION')
@@ -130,4 +130,3 @@ class Settings:
                 'control_counter': self.control_counter, 'timezone': self.timezone,
                 'interval_minutes': self.interval_minutes, 'lookback_hours': self.lookback_hours,
                 'max_visit_age_days': self.max_visit_age_days}
-

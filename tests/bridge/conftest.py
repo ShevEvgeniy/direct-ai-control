@@ -43,4 +43,3 @@ def offline_bridge(monkeypatch):
             raise AssertionError('Production storage is forbidden')
         return original_open(path, *args, **kwargs)
     monkeypatch.setattr(Path, 'open', safe_open)
-

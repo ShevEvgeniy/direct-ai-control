@@ -183,4 +183,3 @@ def write_reports(output, e):
     body += '\n\n## Артефакты\n\n'+'\n'.join('- ['+name+']('+name+')' for name in FILES)
     (output/FILES[12]).write_text(body, encoding='utf-8')
     (output/FILES[13]).write_text(ACTIONS, encoding='utf-8')
-

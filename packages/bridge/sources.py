@@ -172,4 +172,3 @@ class BitrixSource:
 
     def attempts(self):
         return self.client.requests_made if self.client else 0
-

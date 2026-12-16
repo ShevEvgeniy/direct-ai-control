@@ -179,4 +179,3 @@ def test_foreign_delivery_state_blocks_processing(tmp_path, row):
         db.execute("UPDATE dry_events SET state='SENT'")
     with pytest.raises(core.BridgeError,match='FOREIGN_EVENT_STATE'):
         execute(path,[row])
-

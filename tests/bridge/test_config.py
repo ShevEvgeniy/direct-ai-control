@@ -32,9 +32,10 @@ def test_config_key_created_once_never_in_repr(tmp_path, defaults):
     assert key not in json.dumps(settings.summary())
 
 
-def test_missing_key_existing_journal_does_not_generate(tmp_path, defaults):
+@pytest.mark.parametrize('journal_bytes', [b'journal', b''])
+def test_missing_key_existing_journal_does_not_generate(tmp_path, defaults, journal_bytes):
     path=tmp_path/'bridge.env';directory=tmp_path/'journals';directory.mkdir()
-    (directory/'old.sqlite').write_bytes(b'journal')
+    (directory/'old.sqlite').write_bytes(journal_bytes)
     with pytest.raises(BridgeError,match='HMAC_MISSING'):
         ensure_local_config(path,defaults,directory)
     assert not path.exists()
@@ -69,4 +70,3 @@ def test_concurrent_initialization_cannot_append_another_key(tmp_path, defaults)
         ensure_local_config(path, defaults, tmp_path / 'journal')
     assert path.read_text() == 'BRIDGE_MODE=DRY_RUN\n'
     assert lock.exists()
-

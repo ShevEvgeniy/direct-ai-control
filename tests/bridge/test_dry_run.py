@@ -47,4 +47,3 @@ def test_full_dry_run_reports_and_same_snapshot_replay(tmp_path, monkeypatch, se
     text='\n'.join(p.read_text(encoding='utf-8-sig') for p in output.iterdir())
     assert '1234567890123456789' not in text
     assert 'UNKNOWN_MANAGER_CONFIRMED' in text
-
