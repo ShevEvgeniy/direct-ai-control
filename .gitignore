@@ -25,3 +25,9 @@ venv/
 Thumbs.db
 .vscode/
 *.log
+
+# Private attribution rules and local CRM artifacts (examples use *.example.json)
+business_mapping.json
+status_mapping.json
+attribution_status_mapping.json
+reports/ACC-003.4/

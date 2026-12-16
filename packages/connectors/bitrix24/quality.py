@@ -11,6 +11,7 @@ from .quality_history import analyze_history
 from .quality_identifiers import CHANNELS, CLIENT, ROISTAT, UTM, analyze_identifiers, code
 from .quality_period import parse_time
 from .quality_transport import Reader, record_id, safe_error
+from .link_diagnostics import id_filter, control_links
 
 
 @dataclass(frozen=True)
@@ -133,13 +134,17 @@ def link_statistics(leads, linked_deals, period_deals, reference_leads, period, 
                 'source_distribution': source_counts}}
 
 
-def collect_quality(config, period, options=None, *, client=None, now=None):
+def collect_quality(config, period, options=None, *, client=None, now=None, attribution=None):
     options = options or QualityOptions()
     as_of = now or datetime.now(timezone.utc)
     if as_of.utcoffset() is None:
         raise ConfigError('NAIVE_DIAGNOSTIC_TIME')
     if period.end > as_of:
         raise ConfigError('PERIOD_NOT_FINISHED')
+    if attribution and attribution.comparison_date:
+        from datetime import date
+        if not period.start.date() < date.fromisoformat(attribution.comparison_date) < period.end.date():
+            raise ConfigError('INVALID_COMPARISON_DATE')
     serialized_options = asdict(options)
     for key in ('target_statuses', 'yclid_fields'):
         serialized_options[key] = list(serialized_options[key])
@@ -204,6 +209,8 @@ def collect_quality(config, period, options=None, *, client=None, now=None):
     yclid_fields = tuple(sorted(set(options.yclid_fields) | set(candidates['yclid'])))
     selected = {'ID', 'DATE_CREATE', 'DATE_MODIFY', 'STATUS_ID', 'SOURCE_ID', 'TRACKING_SOURCE_ID',
                 CLIENT, ROISTAT, *UTM, 'COMMENTS', 'SOURCE_DESCRIPTION', *yclid_fields}
+    if attribution:
+        selected.update(attribution.selected_fields)
     # Ask only for documented fields; absent fields remain unknown in analysis.
     lead_select = sorted(selected & lead_fields.keys()) if lead_fields else ['ID', 'DATE_CREATE', 'STATUS_ID', 'SOURCE_ID']
     leads = read('leads', 'crm.lead.list', {'filter': period.crm_filter(), 'order': {'ID': 'ASC'},
@@ -235,9 +242,16 @@ def collect_quality(config, period, options=None, *, client=None, now=None):
     for index in range(0, min(len(referenced_ids), options.lead_limit), 50):
         batch = referenced_ids[index:min(index + 50, options.lead_limit)]
         references.extend(read(f'referenced_leads_batch_{index // 50 + 1}', 'crm.lead.list',
-            {'filter': {'ID': batch}, 'select': ['ID', 'DATE_CREATE', 'SOURCE_ID'], 'order': {'ID': 'ASC'}}, len(batch)))
+            {'filter': id_filter(batch), 'select': ['ID', 'DATE_CREATE', 'SOURCE_ID'], 'order': {'ID': 'ASC'}}, len(batch)))
     result['data_quality']['unexpected_reference_leads'] = sum(record_id(r.get('ID')) not in referenced_ids for r in references)
     references = [r for r in references if record_id(r.get('ID')) in referenced_ids]
+    link_control = None
+    if attribution and attribution.link_control_limit:
+        remaining_ids = [key for key in referenced_ids if key not in {record_id(row.get('ID')) for row in references}]
+        controlled, link_control = control_links(reader, remaining_ids, period, attribution.link_control_limit)
+        references, _ = unique_rows([*references, *controlled])
+        result['data_quality']['link_control_errors'] = sum(link_control['errors'].values())
+        result['data_quality']['link_control_filter_mismatch'] = link_control['states']['FILTER_MISMATCH']
     result['data_quality']['referenced_leads_skipped_by_limit'] = max(0, len(referenced_ids) - options.lead_limit)
     result.update(analyze_identifiers(leads, lead_fields, period, options.source_mapping,
         [r['code'] for r in result['dictionaries']['lead_sources']], yclid_fields,
@@ -277,6 +291,11 @@ def collect_quality(config, period, options=None, *, client=None, now=None):
     result['duplicate_signals']['multiple_deals_per_lead'] = result['lead_deal_links']['cohort_a']['leads_with_multiple_observed_deals']
     result['duplicate_signals']['repeated_target_entry_leads'] = result['history']['repeated_target_entry_leads']
     result['readiness'] = 'NOT_PROVEN: identifier presence and syntax do not prove valid offline attribution'
+    if attribution:
+        from .attribution import analyze_attribution
+        result['attribution'] = analyze_attribution(leads, linked, deals, references, samples,
+            lead_fields, deal_fields, period, attribution, legacy_mapping=options.source_mapping,
+            yclid_fields=yclid_fields, links_complete=a_complete, link_control=link_control)
     result['requests'] = {'logical_queries': reader.queries, 'http_attempts': getattr(client, 'requests_made', None)}
     result['status'] = 'COMPLETE' if (
         all(value['status'] == 'AVAILABLE' for value in result['methods'].values())

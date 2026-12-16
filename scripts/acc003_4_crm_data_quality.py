@@ -9,6 +9,7 @@ from packages.connectors.bitrix24.config import ROOT, ConfigError, load_config
 from packages.connectors.bitrix24.quality import QualityOptions, collect_quality, estimate_requests
 from packages.connectors.bitrix24.quality_period import Period
 from packages.connectors.bitrix24.quality_reports import save_quality
+from packages.connectors.bitrix24.attribution_classification import AttributionOptions, load_mapping
 
 
 def parser():
@@ -33,6 +34,12 @@ def parser():
     result.add_argument('--estimate-deals', type=int, default=800)
     result.add_argument('--estimate-categories', type=int, default=2)
     result.add_argument('--estimate-dictionary-rows', type=int, default=50)
+    result.add_argument('--attribution-quality', action='store_true')
+    result.add_argument('--comparison-date')
+    result.add_argument('--business-mapping', type=Path)
+    result.add_argument('--status-mapping', type=Path)
+    result.add_argument('--link-control-limit', type=int, default=0)
+    result.add_argument('--diagnostic-field', action='append', default=[])
     mode = result.add_mutually_exclusive_group()
     mode.add_argument('--plan', action='store_true')
     mode.add_argument('--execute', action='store_true')
@@ -52,21 +59,33 @@ def main(argv=None, *, root=ROOT):
             history_leads=args.history_leads, history_mode=args.history_mode,
             max_requests=args.max_requests, max_pages=args.max_pages, min_interval=args.min_interval,
             target_statuses=tuple(args.target_status), source_mapping=mapping, yclid_fields=tuple(args.yclid_field))
+        attribution = AttributionOptions(business_mapping=load_mapping(args.business_mapping),
+            status_mapping=load_mapping(args.status_mapping), comparison_date=args.comparison_date,
+            link_control_limit=args.link_control_limit, diagnostic_fields=tuple(args.diagnostic_field)) if (
+                args.attribution_quality or args.comparison_date or args.business_mapping or args.status_mapping or
+                args.link_control_limit or args.diagnostic_field) else None
+        if attribution and attribution.comparison_date:
+            from datetime import date
+            if not period.start.date() < date.fromisoformat(attribution.comparison_date) < period.end.date():
+                raise ConfigError('INVALID_COMPARISON_DATE')
         estimate = estimate_requests(args.estimate_leads, args.estimate_deals, options,
                                     categories=args.estimate_categories, dictionary_rows=args.estimate_dictionary_rows)
+        if attribution:
+            estimate['link_control_extra_queries_up_to'] = attribution.link_control_limit + 1 if attribution.link_control_limit else 0
         print(json.dumps({'mode': 'EXECUTE' if args.execute else 'PLAN_ONLY',
                           'period': period.as_dict(),
                           'limits': {'leads': options.lead_limit, 'deals_per_cohort': options.deal_limit,
                                      'dictionary_per_type': options.dictionary_limit,
                                      'history_per_lead': options.history_record_limit},
-                          'request_estimate': estimate}, ensure_ascii=True), flush=True)
+                          'request_estimate': estimate,
+                          'attribution': attribution.public_settings() if attribution else None}, ensure_ascii=True), flush=True)
         if not args.execute:
             return 0
         config = load_config(Path(root) / 'config/.env')
         if not config.webhook or not config.enabled:
             print('WAITING_FOR_CREDENTIALS' if not config.webhook else 'DISABLED')
             return 2
-        result = collect_quality(config, period, options)
+        result = collect_quality(config, period, options, **({'attribution': attribution} if attribution else {}))
         save_quality(result, root)
         print(json.dumps({'run_id': result['run_id'], 'status': result['status']}, ensure_ascii=True))
         return 0 if result['status'] == 'COMPLETE' else 2
@@ -76,7 +95,10 @@ def main(argv=None, *, root=ROOT):
         print(safe if safe in {'INVALID_QUALITY_LIMIT', 'INVALID_HISTORY_MODE_OR_INTERVAL',
             'INVALID_SOURCE_MAPPING', 'INVALID_FIELD_OR_STATUS_CODE', 'INVALID_PERIOD_OR_TIMEZONE',
             'INVALID_ESTIMATE', 'PERIOD_NOT_FINISHED', 'NAIVE_DIAGNOSTIC_TIME', 'READ_ONLY_REQUIRED',
-            'INVALID_CONFIG', 'INVALID_WEBHOOK', 'INVALID_BOOLEAN', 'INVALID_LIMIT'} else 'INVALID_CONFIG')
+            'INVALID_CONFIG', 'INVALID_WEBHOOK', 'INVALID_BOOLEAN', 'INVALID_LIMIT', 'INVALID_ATTRIBUTION_MAPPING',
+            'INVALID_LINK_CONTROL_LIMIT', 'INVALID_COMPARISON_DATE', 'UNSAFE_DIAGNOSTIC_FIELD',
+            'RESPONSIBLE_IS_ADDITIONAL_ONLY', 'INSUFFICIENT_ATTRIBUTION_EVIDENCE', 'INVALID_STATUS_MAPPING',
+            'INVALID_COUNTER_HINT', 'INVALID_MAPPING_FILE', 'INVALID_ID_BATCH'} else 'INVALID_CONFIG')
         return 1
     except Exception:
         print('QUALITY_DIAGNOSTICS_FAILED: details suppressed')

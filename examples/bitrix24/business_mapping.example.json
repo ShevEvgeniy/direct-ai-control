@@ -1,0 +1,34 @@
+{
+  "example_only": true,
+  "rules": [
+    {
+      "dimension": "business_direction",
+      "value": "MIKIZOL",
+      "evidence_kind": "SPECIALIZED_FIELD",
+      "confirmed": false,
+      "conditions": [{"field": "UF_CRM_SYN_DIRECTION", "op": "eq", "value": "SYN_A"}]
+    },
+    {
+      "dimension": "business_direction",
+      "value": "TD_VZTM",
+      "evidence_kind": "SITE_DOMAIN",
+      "confirmed": false,
+      "conditions": [{"field": "UF_CRM_SYN_SITE_URL", "op": "domain", "value": "https://b.example.invalid"}]
+    },
+    {
+      "dimension": "contact_channel",
+      "value": "PHONE",
+      "evidence_kind": "TECHNICAL_MARKER",
+      "confirmed": false,
+      "conditions": [{"field": "UF_CRM_SYN_CALL_NOTIFICATION", "op": "eq", "value": true}]
+    },
+    {
+      "dimension": "delivery_system",
+      "value": "ROISTAT_EMAIL",
+      "evidence_kind": "INTEGRATION_SCENARIO",
+      "confirmed": false,
+      "conditions": [{"field": "UF_CRM_SYN_SCENARIO", "op": "eq", "value": "SYN_ROUTE_A"}]
+    }
+  ],
+  "counter_hints": {}
+}

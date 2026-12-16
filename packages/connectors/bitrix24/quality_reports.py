@@ -69,7 +69,7 @@ def render(result):
                 ('Ограничения', result['limitations'])]
     for title, data in sections:
         report += f'## {title}\n\n```json\n' + json.dumps(data, ensure_ascii=False, indent=2) + '\n```\n\n'
-    return {PREFIX + '-summary.json': json.dumps(result, ensure_ascii=False, indent=2),
+    files = {PREFIX + '-summary.json': json.dumps(result, ensure_ascii=False, indent=2),
             PREFIX + '-report.md': report,
             PREFIX + '-fields.csv': csv_text(result.get('fields', [])),
             PREFIX + '-sources.csv': csv_text(sources),
@@ -78,6 +78,10 @@ def render(result):
             PREFIX + '-weekly.csv': csv_text(weekly),
             PREFIX + '-lead-deal-links.csv': csv_text(links),
             PREFIX + '-data-quality.csv': csv_text(quality)}
+    if 'attribution' in result:
+        from .attribution_reports import render_attribution
+        files.update(render_attribution(result, csv_text))
+    return files
 
 
 def save_quality(result, root=ROOT):

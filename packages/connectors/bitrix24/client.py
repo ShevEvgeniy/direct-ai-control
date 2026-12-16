@@ -11,7 +11,7 @@ ALLOWED = frozenset(('profile', 'scope', 'crm.lead.fields', 'crm.lead.list',
 ADDITIONAL_READ_METHODS = frozenset(('crm.category.list',))
 SAFE_ERRORS = frozenset(('ACCESS_DENIED', 'INVALID_CREDENTIALS', 'NO_AUTH_FOUND',
                          'ERROR_METHOD_NOT_FOUND', 'insufficient_scope',
-                         'QUERY_LIMIT_EXCEEDED', 'INVALID_PARAMETER'))
+                         'QUERY_LIMIT_EXCEEDED', 'INVALID_PARAMETER', 'NOT_FOUND', 'ERROR_NOT_FOUND'))
 
 class APIError(RuntimeError):
     pass

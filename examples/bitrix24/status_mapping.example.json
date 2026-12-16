@@ -1,0 +1,10 @@
+{
+  "example_only": true,
+  "converted_code": "SYN_QUALIFIED",
+  "statuses": {
+    "SYN_OPEN": {"group": "UNPROCESSED", "confirmed": false},
+    "SYN_QUALIFIED": {"group": "QUALIFIED_CANDIDATE", "confirmed": false},
+    "SYN_DUPLICATE": {"group": "DUPLICATE", "confirmed": false},
+    "SYN_TECHNICAL": {"group": "TECHNICAL", "confirmed": false}
+  }
+}
