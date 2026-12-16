@@ -88,3 +88,7 @@ Build a safe system that:
 - CPA spike:
   - WARN: CPA >= 1.5x baseline and conversions >= min_conversions
   - CRIT: CPA >= 2.0x baseline and conversions >= min_conversions
+
+## Business scope / Границы проекта
+
+Only CONFIRMED MIKIZOL records may enter attribution matching for optimization. TD_VZTM is restricted to authorized aggregate Roistat reporting. Exclude it from CRM investigations, recommendations, campaign changes and conversion uploads. Exclude unknown, conflicting and tentative records from optimization.
