@@ -18,7 +18,9 @@ def from_crm(lead, classification, history, review, visit):
         business=business['value'], confidence=business['confidence'],
         request_key=review.get('request_key'), status=lead.get('STATUS_ID'),
         entries=history.get('entries_observed'), history_complete=history.get('complete'),
-        no_reversal=history.get('exits_observed') == 0,
+        no_reversal=(history.get('exits_observed') == 0
+                     if history.get('complete') is True
+                     and type(history.get('exits_observed')) is int else None),
         first=first.isoformat() if first else None, created=lead.get('DATE_CREATE'),
         client_id=lead.get('UF_CRM_LEAD_YM_UID'), visit_client_id=visit.get('client_id'),
         counter=visit.get('counter'), visit=visit.get('time'),
@@ -34,6 +36,7 @@ def tick(fetch, checkpoint, now, *, reconcile=False, **journal):
     rows, complete = fetch(lower, upper)
     if complete is not True:
         raise ValueError('partial snapshot')
-    report = run(rows, now=upper, **journal)
+    # Persist the authoritative checkpoint in the same transaction as decisions/events.
+    report = run(rows, now=upper, checkpoint_upper=upper.isoformat(), **journal)
     checkpoint.advance(upper)
     return report
