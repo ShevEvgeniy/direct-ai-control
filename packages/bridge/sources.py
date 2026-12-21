@@ -59,6 +59,7 @@ class Snapshot:
     lower: datetime
     upper: datetime
     coverage: dict
+    links: dict = field(default_factory=dict, repr=False)
 
 
 class CachedReader:
@@ -99,6 +100,7 @@ class BitrixSource:
         self.history_reader = CachedReader(reader)
         self.queries = []
         self.fields = None
+        self.qualification_enabled = False
 
     def _read(self, label, method, params, limit=1000):
         rows, stats = self.reader.read(method, params, limit)
@@ -134,7 +136,7 @@ class BitrixSource:
             deals = self._read('business_links', 'crm.deal.list', {'filter': {
                 '@CATEGORY_ID': sorted(self.settings.mik_categories | self.settings.demo_categories),
                 '@LEAD_ID': ids[offset:offset+50]},
-                'select': ['ID', 'LEAD_ID', 'CATEGORY_ID', 'UTM_SOURCE'], 'order': {'ID': 'ASC'}})
+                'select': ['ID', 'LEAD_ID', 'CATEGORY_ID', 'UTM_SOURCE', 'DATE_CREATE'], 'order': {'ID': 'ASC'}})
             for deal in deals:
                 if (str(deal.get('CATEGORY_ID')) not in self.settings.mik_categories | self.settings.demo_categories
                         or str(deal.get('LEAD_ID')) not in ids[offset:offset+50]):
@@ -149,11 +151,37 @@ class BitrixSource:
             batch = sorted(eligible, key=int)[offset:offset+50]
             rows = self._read('confirmed_mik_identifiers', 'crm.lead.list',
                               {'filter': {'@ID': batch},
-                               'select': minimal + ['UF_CRM_LEAD_YM_UID'], 'order': {'ID': 'ASC'}},
+                               'select': minimal + ['UF_CRM_LEAD_YM_UID'] + (
+                                   [name for name in ('UF_CRM_1687436365', 'UF_CRM_1790596503')
+                                    if name in self.fields] if self.qualification_enabled else []),
+                               'order': {'ID': 'ASC'}},
                               len(batch))
             if {str(r.get('ID')) for r in rows} != set(batch):
                 raise SourceError('CRM_DETAIL_SET_MISMATCH')
             details.update({str(r['ID']): r for r in rows})
+        if self.qualification_enabled:
+            relation = self.fields.get('UF_CRM_1687436365', {})
+            options = {str(item.get('ID')): item.get('VALUE') for item in relation.get('items', [])}
+            schema_ok = (options.get('1454') == 'Да (были отгрузки)'
+                         and options.get('1455') == 'Да (отгрузок не было)'
+                         and options.get('4540') == 'Нет')
+            for row in details.values():
+                row['_relationship_schema_confirmed'] = schema_ok
+        # Only already-proven MIK leads may have their other visible deal links read.
+        # This is not a scan of the other business or a relaxation of CRM permissions.
+        if self.qualification_enabled:
+            by_lead.clear()
+            ordered = sorted(eligible, key=int)
+            for offset in range(0, len(ordered), 50):
+                batch = ordered[offset:offset+50]
+                rows = self._read('confirmed_mik_all_visible_links', 'crm.deal.list', {
+                    'filter': {'@LEAD_ID': batch},
+                    'select': ['ID', 'LEAD_ID', 'CATEGORY_ID', 'UTM_SOURCE', 'DATE_CREATE'],
+                    'order': {'ID': 'ASC'}})
+                if any(str(row.get('LEAD_ID')) not in batch for row in rows):
+                    raise SourceError('CRM_SERVER_SCOPE_MISMATCH')
+                for row in rows:
+                    by_lead[str(row['LEAD_ID'])].append(row)
         joined = []
         for lead, group in classified:
             when = timestamp(lead.get(date_field))
@@ -168,7 +196,10 @@ class BitrixSource:
         return Snapshot(tuple(joined), True, lower, upper,
                         {'investigated': len(minima), 'confirmed_mik': len(eligible),
                          'from': lower.isoformat(), 'to_exclusive': upper.isoformat(),
-                         'modified_window': modified, 'pagination_complete': True})
+                         'modified_window': modified, 'pagination_complete': True,
+                         'links_complete': self.qualification_enabled,
+                         'link_scope': 'CONFIRMED_MIK_LEADS_ONLY' if self.qualification_enabled else 'APPROVED_CATEGORIES_ONLY'},
+                        {'lead:' + k: tuple(v) for k, v in by_lead.items()})
 
     def attempts(self):
         return self.client.requests_made if self.client else 0

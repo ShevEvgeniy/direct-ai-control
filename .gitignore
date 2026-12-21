@@ -37,3 +37,14 @@ bridge.env
 bridge.env.init-lock
 acc005*.sqlite*
 reports/ACC-005.1/
+
+# Private qualification reviews, diagnostics and backup artifacts
+reports/ACC-005*/
+backups/ACC-005*/
+bridge-review*.jsonl
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*

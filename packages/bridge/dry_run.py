@@ -46,7 +46,7 @@ def journal_summary(path):
         raise BridgeError('JOURNAL_UNAVAILABLE') from None
 
 
-def prepare_snapshot(snapshot, crm, visits, settings, now, *, changed=False):
+def prepare_snapshot(snapshot, crm, visits, settings, now, *, changed=False, reviewed=None):
     histories, matches = {}, {}
     def review(lead, history):
         result = unknown_review(lead, history)
@@ -59,6 +59,16 @@ def prepare_snapshot(snapshot, crm, visits, settings, now, *, changed=False):
     events, excluded = prepare(snapshot.source, crm.history_reader, review, visits_for,
                                complete=snapshot.complete and visits.complete,
                                now=now, include_changed=changed)
+    if reviewed is not None:
+        from .qualification import qualify
+        for event in events:
+            plausible = matches.get(event['request_key'], [])
+            event['paid_origin_proven'] = (len(plausible) == 1
+                and plausible[0]['counter'] == settings.main_counter
+                and plausible[0].get('paid_origin') is True)
+        qualify(events, snapshot.links, settings, reviewed, now,
+                links_complete=snapshot.coverage.get('links_complete') is True,
+                lead_facts={'lead:' + str(lead['ID']): lead for lead, _ in snapshot.source})
     diagnostics = []
     lower = snapshot.lower
     for event in events:
@@ -97,6 +107,10 @@ def prepare_snapshot(snapshot, crm, visits, settings, now, *, changed=False):
                             'primary_decision': reasons[0] if reasons else 'READY', 'reasons': reasons,
                             'unknown_business_rules': [k for k in BUSINESS_RULES if event.get(k) is None],
                             'business_evidence': event.get('business_evidence', {})})
+        if reviewed is not None:
+            diagnostics[-1].update(event['qualification'],
+                                   **{name: event.get(name) for name in BUSINESS_RULES},
+                                   business_candidate=not event.get('transfer_unverified') and all(event[k] is True for k in BUSINESS_RULES[:3]))
     return events, excluded, diagnostics
 
 
@@ -177,14 +191,22 @@ def main(argv=None):
     parser.add_argument('--date-to', required=True)
     parser.add_argument('--visits-from', required=True)
     parser.add_argument('--test-results', type=Path)
+    parser.add_argument('--acc005-3', action='store_true', dest='pilot')
+    parser.add_argument('--review-file', type=Path)
     args = parser.parse_args(argv)
+    if args.review_file and not args.pilot:
+        parser.error('--review-file requires --acc005-3')
     output = None
     try:
         from packages.connectors.bitrix24.quality_period import Period
         from .reports import write_reports
         now = datetime.now(timezone.utc)
         settings = Settings.load(args.config)
+        from .qualification import reviews, summary
+        reviewed = reviews(args.review_file) if args.pilot else None
         directory = outside_git(args.directory)
+        if args.pilot:
+            directory = outside_git(directory / 'ACC-005.3' / str(uuid.uuid4()))
         output = outside_git(args.reports) / str(uuid.uuid4())
         output.mkdir(parents=True, exist_ok=False)
         directory.mkdir(parents=True, exist_ok=True)
@@ -202,20 +224,28 @@ def main(argv=None):
         values.update(os.environ)
         local_exports = inspect_local_exports(args.cjm_root)
         metrika = MetrikaSource(settings, values.get('YANDEX_METRICA_TOKEN'), cjm_root=args.cjm_root)
+        if args.pilot:
+            from .metrika_source import FIELDS
+            metrika.fields = FIELDS + ('ym:s:lastAdvEngine', 'ym:s:lastDirectClickOrder')
         counters = metrika.validate()
         yesterday = (now.astimezone(ZoneInfo(settings.timezone))-timedelta(days=1)).date().isoformat()
         visits = metrika.visits(args.visits_from, yesterday)
         crm = BitrixSource(settings)
+        crm.qualification_enabled = args.pilot
         historical = crm.snapshot(period.start, period.end)
         previous = journal_summary(live_path)['checkpoint']
         upper = now
-        lower = ((timestamp(previous) if previous else upper)
-                 - timedelta(hours=settings.lookback_hours))
+        lower = (upper - timedelta(hours=48) if args.pilot else
+                 (timestamp(previous) if previous else upper) - timedelta(hours=settings.lookback_hours))
         if lower >= upper:
             raise BridgeError('INVALID_CHECKPOINT')
         live = crm.snapshot(lower, upper, modified=True)
-        h_events, h_excluded, h_diag = prepare_snapshot(historical, crm, visits, settings, now)
-        l_events, l_excluded, l_diag = prepare_snapshot(live, crm, visits, settings, now, changed=True)
+        h_events, h_excluded, h_diag = prepare_snapshot(historical, crm, visits, settings, now, reviewed=reviewed)
+        l_events, l_excluded, l_diag = prepare_snapshot(live, crm, visits, settings, now, changed=True, reviewed=reviewed)
+        pair_audit = None
+        if args.pilot:
+            from .qualification_pairs import audit_pairs
+            pair_audit = audit_pairs(historical, crm, settings, h_diag)
         h_replay = replay(h_events, historical_dir / 'acc005-history.sqlite', settings, period.start,
                           now, namespace='HISTORICAL')
         l_replay = replay(l_events, live_path, settings, lower, now,
@@ -230,7 +260,19 @@ def main(argv=None):
                     'http': {'bitrix': crm.attempts(), 'metrika': metrika.attempts,
                              'direct': 0, 'roistat': 0},
                     'today_visits_available': False, 'scheduler_installed': False}
+        evidence['pilot'] = args.pilot
         write_reports(output, evidence)
+        if args.pilot:
+            refs = {r['ref'] for r in h_diag + l_diag if r['ref']}
+            pilot = dict(historical=summary(h_diag), modified=summary(l_diag),
+                         unused_reviews=len(set(reviewed) - refs), upload_enabled=False,
+                         roistat_live=False, sent=0, pair_audit=pair_audit,
+                         modified_window_hours=48,
+                         journals_isolated=True,
+                         source_scopes_can_overlap=True,
+                         overlapping_event_keys=len({r['case_ref'] for r in h_diag}
+                                                    & {r['case_ref'] for r in l_diag}))
+            (output / '15-qualification.json').write_text(json.dumps(pilot, indent=2), encoding='utf-8')
         # Exact identifier checks against all retained visitor identities, without printing any.
         text = '\n'.join(path.read_text(encoding='utf-8-sig') for path in output.iterdir())
         import re

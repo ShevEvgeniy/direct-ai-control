@@ -46,6 +46,8 @@ def event_reasons(e, counter, start, now, max_visit_age_days=20):
     if e.get('business') != 'MIKIZOL' or e.get('confidence') != 'CONFIRMED':
         return ['OUT_OF_SCOPE']
     reasons = []
+    if e.get('transfer_unverified'):
+        reasons.append('TRANSFER_ORIGIN_UNPROVEN')
     if e.get('history_complete') is not True:
         reasons.append('INCOMPLETE_HISTORY')
     if (e.get('status') != 'CONVERTED' or type(e.get('entries')) is not int

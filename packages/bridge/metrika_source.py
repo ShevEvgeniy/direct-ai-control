@@ -24,10 +24,12 @@ class VisitIndex:
         self.complete = False
         self.coverage = {}
 
-    def add(self, counter, visit_id, client_id, when):
+    def add(self, counter, visit_id, client_id, when, *, paid_origin=False):
         identity = (str(counter), str(visit_id))
         item = {'counter': str(counter), 'client_id': client_id,
                 'time': when.isoformat(), 'unambiguous': True}
+        if paid_origin is True:
+            item['paid_origin'] = True
         if identity in self.identities:
             if self.identities[identity] != item:
                 raise SourceError('CONFLICTING_VISIT_IDENTITY')
@@ -68,6 +70,7 @@ class MetrikaSource:
         self.attempts = 0
         self.log = []
         self.exports = []
+        self.fields = FIELDS
         self.max_bytes = 250 * 1024 * 1024
         self.bytes_downloaded = 0
         if client_factory is None:
@@ -94,7 +97,9 @@ class MetrikaSource:
                        or re.fullmatch(r'logrequest/[0-9]+(?:/part/[0-9]+/download)?', tail))
         allowed_post = tail == 'logrequests' and params.get('source') == 'visits'
         if method == 'POST':
-            if (not allowed_post or set(str(params.get('fields', '')).split(',')) != set(FIELDS)):
+            if (not allowed_post or set(str(params.get('fields', '')).split(',')) != set(self.fields)
+                    or not set(FIELDS) <= set(self.fields)
+                    or not set(self.fields) <= set(FIELDS) | {'ym:s:lastAdvEngine', 'ym:s:lastDirectClickOrder'}):
                 raise SourceError('METRIKA_WRITE_BLOCKED')
         elif method != 'GET' or not allowed_get:
             raise SourceError('METRIKA_WRITE_BLOCKED')
@@ -164,11 +169,11 @@ class MetrikaSource:
         return metadata
 
     @staticmethod
-    def compatible(job, first, last):
+    def compatible(job, first, last, fields=FIELDS):
         return (job.get('source') == 'visits' and job.get('status') == 'processed'
                 and str(job.get('date1', ''))[:10] <= first
                 and str(job.get('date2', ''))[:10] >= last
-                and set(FIELDS) <= set(job.get('fields') or ()))
+                and set(fields) <= set(job.get('fields') or ()))
 
     def visits(self, first, last):
         index = VisitIndex(self.settings)
@@ -176,13 +181,13 @@ class MetrikaSource:
         for counter in (self.settings.main_counter, self.settings.control_counter):
             root = '/management/v1/counter/' + counter
             available = self.get(root + '/logrequests').get('requests', [])
-            usable = [j for j in available if self.compatible(j, first, last)]
+            usable = [j for j in available if self.compatible(j, first, last, self.fields)]
             if usable:
                 job = min(usable, key=lambda j: (int(j.get('size') or 0), len(j.get('fields') or ())))
                 reused = True
             else:
                 params = {'source': 'visits', 'date1': first, 'date2': last,
-                          'fields': ','.join(FIELDS)}
+                          'fields': ','.join(self.fields)}
                 estimate = self.get(root + '/logrequests/evaluate', params).get('log_request_evaluation', {})
                 if (estimate.get('possible') is not True
                         or not isinstance(estimate.get('expected_size'), int)
@@ -190,7 +195,7 @@ class MetrikaSource:
                     raise SourceError('LOGS_ESTIMATE_NOT_SAFE')
                 try:
                     job = self.client.create_log_request(counter_id=counter, source='visits',
-                                                        date1=first, date2=last, fields=list(FIELDS))['log_request']
+                                                        date1=first, date2=last, fields=list(self.fields))['log_request']
                 except SourceError:
                     raise
                 except Exception:
@@ -206,7 +211,7 @@ class MetrikaSource:
                 if job.get('status') in ('failed', 'canceled', 'cleaned_by_user'):
                     raise SourceError('LOGS_EXPORT_FAILED')
                 self.sleep(2)
-            if not self.compatible(job, first, last):
+            if not self.compatible(job, first, last, self.fields):
                 raise SourceError('INCOMPLETE_LOGS_METADATA')
             if str(job.get('counter_id', counter)) != counter:
                 raise SourceError('EXPORT_COUNTER_MISMATCH')
@@ -233,7 +238,7 @@ class MetrikaSource:
                                 raise SourceError('LOGS_BYTES_BUDGET')
                             yield line
                     rows = csv.DictReader(lines(), delimiter='\t')
-                    if not set(FIELDS) <= set(rows.fieldnames or ()):
+                    if not set(self.fields) <= set(rows.fieldnames or ()):
                         raise SourceError('INCOMPLETE_LOGS_FIELDS')
                     for row in rows:
                         cid = row['ym:s:clientID']
@@ -250,7 +255,11 @@ class MetrikaSource:
                             when = when.replace(tzinfo=zone)
                         # Superset exports are reusable, but retain only requested dates/columns.
                         if first <= when.astimezone(zone).date().isoformat() <= last:
-                            index.add(counter, vid, cid, when)
+                            campaign = row.get('ym:s:lastDirectClickOrder', '')
+                            paid = (counter == self.settings.main_counter
+                                    and row.get('ym:s:lastAdvEngine') == 'ya_direct'
+                                    and bool(re.fullmatch('[1-9][0-9]*', campaign)))
+                            index.add(counter, vid, cid, when, paid_origin=paid)
                 except SourceError:
                     raise
                 except Exception:
