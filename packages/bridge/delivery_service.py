@@ -6,8 +6,11 @@ from .delivery_transport import TransportError
 
 
 class DeliveryService:
-    def __init__(self, journal, client, *, clock=utc_now):
+    def __init__(self, journal, client, *, clock=utc_now, authorization=None):
         self.journal, self.client, self.clock = journal, client, clock
+        self.authorization = authorization
+        if authorization is not None:
+            journal.bind_pilot(authorization, clock())
 
     def submit(self, event):
         now = self.clock()
@@ -18,6 +21,23 @@ class DeliveryService:
                 or getattr(self.client, 'is_mock', False) is not True
                 or event.get('synthetic') is not True):
             candidate = replace(candidate, blockers=candidate.blockers + ('LIVE_NOT_RELEASED',))
+        if self.journal.policy.mode == 'SINGLE_EVENT_PILOT':
+            from .pilot import PilotAuthorization, pilot_event_proven
+            blocker = None
+            if not isinstance(self.authorization, PilotAuthorization):
+                blocker = 'PILOT_AUTHORIZATION_INVALID'
+            else:
+                try:
+                    self.authorization.validate(self.journal.policy, self.journal.journal_id, now)
+                except DeliveryError:
+                    blocker = 'PILOT_AUTHORIZATION_INVALID'
+                if (candidate.event_key != self.authorization.event_key
+                        or candidate.fingerprint != self.authorization.fingerprint):
+                    blocker = 'PILOT_EVENT_MISMATCH'
+            if not pilot_event_proven(event):
+                blocker = blocker or 'PILOT_EVIDENCE_REQUIRED'
+            if blocker:
+                candidate = replace(candidate, blockers=candidate.blockers + (blocker,))
         row, attempt = self.journal.reserve(candidate, now)
         if attempt is None or not self.journal.begin_sending(candidate.event_key, attempt, self.clock()):
             return self.journal.get(candidate.event_key)

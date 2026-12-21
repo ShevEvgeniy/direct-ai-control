@@ -48,3 +48,15 @@ bridge-review*.jsonl
 *.sqlite3-*
 *.db
 *.db-*
+
+# Private ACC-006 evidence, delivery continuity and pilot authorization
+reports/ACC-006*/
+backups/ACC-006*/
+*.sqlite.identity
+*.sqlite.pilot-used
+*.sqlite3.identity
+*.sqlite3.pilot-used
+*.db.identity
+*.db.pilot-used
+pilot-authorization*.json
+pilot-candidate*.json

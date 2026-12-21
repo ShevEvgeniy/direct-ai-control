@@ -10,7 +10,7 @@ from .config import outside_git
 from .core import _digest, timestamp
 from .delivery import API_STATES, Candidate, DeliveryError, Reconciliation, RecoveryEvidence
 
-TABLES = {'delivery_meta', 'delivery_control', 'delivery_events', 'delivery_attempts', 'delivery_audit'}
+TABLES = {'delivery_meta', 'delivery_control', 'delivery_events', 'delivery_attempts', 'delivery_audit', 'delivery_pilot'}
 ERRORS = {'TIMEOUT', 'CONNECTION_LOST', 'TRANSPORT_ERROR', 'INVALID_RESPONSE',
           'MISSING_UPLOAD_ID', 'UPLOAD_ID_MISMATCH', 'NETWORK_DISABLED', 'INVALID_CSV',
           'REDIRECT_BLOCKED', 'HTTP_ERROR', 'HTTP_400', 'HTTP_401', 'HTTP_403',
@@ -18,7 +18,9 @@ ERRORS = {'TIMEOUT', 'CONNECTION_LOST', 'TRANSPORT_ERROR', 'INVALID_RESPONSE',
 BLOCKERS = {'T0_UNAPPROVED', 'TARGET_MISMATCH', 'T0_IN_FUTURE', 'LIVE_NOT_RELEASED',
             'OUT_OF_SCOPE', 'TRANSFER_ORIGIN_UNPROVEN', 'INCOMPLETE_HISTORY',
             'REVIEW_HISTORY', 'BAD_CLIENT_ID', 'REVIEW_VISIT', 'TIME_ORDER',
-            'HISTORICAL', 'VISIT_TOO_OLD', 'INVALID_TIME', 'REVIEW_RULES'}
+            'HISTORICAL', 'VISIT_TOO_OLD', 'INVALID_TIME', 'REVIEW_RULES',
+            'PRE_T0_CREATION_OR_QUALIFICATION', 'PILOT_EVIDENCE_REQUIRED',
+            'PILOT_AUTHORIZATION_INVALID', 'PILOT_EVENT_MISMATCH'}
 
 
 def error_code(value):
@@ -31,14 +33,21 @@ class DeliveryJournal:
             raise DeliveryError('PERSISTENT_JOURNAL_REQUIRED')
         self.path, self.policy = outside_git(path), policy
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._tx():
+        self.anchor = self.path.with_name(self.path.name + '.identity')
+        self.journal_id = None
+        if self.anchor.exists() and not self.path.exists():
+            raise DeliveryError('DELIVERY_JOURNAL_MISSING')
+        with self._tx(initial=True):
             pass
 
     @contextmanager
-    def _tx(self):
+    def _tx(self, *, initial=False):
         con = None
         try:
-            con = sqlite3.connect(self.path, timeout=15, isolation_level=None)
+            if not initial and (not self.path.exists() or not self.anchor.exists()):
+                raise DeliveryError('DELIVERY_JOURNAL_MISSING')
+            con = sqlite3.connect(self.path.resolve().as_uri() + ('?mode=rwc' if initial else '?mode=rw'),
+                                  uri=True, timeout=15, isolation_level=None)
             con.row_factory = sqlite3.Row
             con.execute('PRAGMA foreign_keys=ON')
             con.execute('PRAGMA synchronous=FULL')
@@ -48,20 +57,46 @@ class DeliveryJournal:
                 raise DeliveryError('FOREIGN_DELIVERY_JOURNAL')
             if con.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
                 raise DeliveryError('DELIVERY_INTEGRITY_FAILED')
+            fresh = not tables
+            if fresh and self.anchor.exists():
+                raise DeliveryError('DELIVERY_JOURNAL_REPLACED')
+            if not fresh and not self.anchor.exists():
+                # Existing pre-review ledgers require an explicit migration.
+                raise DeliveryError('DELIVERY_IDENTITY_MIGRATION_REQUIRED')
             self._schema(con)
+            if fresh:
+                identity = uuid.uuid4().hex
+                con.execute('INSERT INTO delivery_meta VALUES(?,?)', ('journal_id', identity))
+                # Exclusive file creation plus SQLite serialization. A crash
+                # before commit leaves an orphan anchor and fails closed.
+                with self.anchor.open('x', encoding='ascii') as stream:
+                    stream.write(identity)
+                    stream.flush()
+                    import os
+                    os.fsync(stream.fileno())
+            else:
+                row = con.execute("SELECT value FROM delivery_meta WHERE name='journal_id'").fetchone()
+                identity = row[0] if row else None
+            if (not isinstance(identity, str) or not re.fullmatch('[a-f0-9]{32}', identity)
+                    or self.anchor.read_text(encoding='ascii') != identity
+                    or self.journal_id is not None and identity != self.journal_id):
+                raise DeliveryError('DELIVERY_JOURNAL_REPLACED')
+            self.journal_id = identity
             expected = {'schema': '1', 'key': _digest(self.policy.secret, 'delivery-key-check'),
                         'portal': _digest(self.policy.secret, self.policy.portal.strip().lower()),
                         'counter': self.policy.counter_id, 'target': self.policy.target,
                         'namespace': self.policy.namespace,
                         't0': timestamp(self.policy.t0).isoformat() if self.policy.t0 else 'UNAPPROVED',
-                        't0_approved': str(self.policy.t0_approved)}
+                        't0_approved': str(self.policy.t0_approved), 'mode': self.policy.mode}
             for key, value in expected.items():
-                con.execute('INSERT OR IGNORE INTO delivery_meta VALUES(?,?)', (key, value))
-                if con.execute('SELECT value FROM delivery_meta WHERE name=?', (key,)).fetchone()[0] != value:
+                if fresh:
+                    con.execute('INSERT INTO delivery_meta VALUES(?,?)', (key, value))
+                actual = con.execute('SELECT value FROM delivery_meta WHERE name=?', (key,)).fetchone()
+                if actual is None or actual[0] != value:
                     raise DeliveryError('DELIVERY_CONTEXT_MISMATCH')
             yield con
             con.commit()
-        except sqlite3.Error:
+        except (sqlite3.Error, OSError, UnicodeError):
             if con:
                 con.rollback()
             raise DeliveryError('DELIVERY_JOURNAL_UNAVAILABLE') from None
@@ -78,6 +113,11 @@ class DeliveryJournal:
         # No executescript: it would implicitly commit an active transaction.
         statements = (
             'CREATE TABLE IF NOT EXISTS delivery_meta(name TEXT PRIMARY KEY,value TEXT NOT NULL)',
+            '''CREATE TABLE IF NOT EXISTS delivery_pilot(
+                id INTEGER PRIMARY KEY CHECK(id=1), authorization_tag TEXT NOT NULL,
+                event_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
+                not_before TEXT NOT NULL, expires_at TEXT NOT NULL,
+                consumed_attempt TEXT, consumed_at TEXT)''',
             'CREATE TABLE IF NOT EXISTS delivery_control(id INTEGER PRIMARY KEY CHECK(id=1),stopped INTEGER NOT NULL,reason TEXT)',
             '''CREATE TABLE IF NOT EXISTS delivery_events(
                 event_key TEXT PRIMARY KEY, attempt_id TEXT, counter_id TEXT NOT NULL,
@@ -198,6 +238,24 @@ class DeliveryJournal:
             self._audit(con, key, 'READY', 'RESERVED', None, now)
             return self._row(con, key), attempt
 
+    def bind_pilot(self, authorization, now):
+        from .pilot import PilotAuthorization
+        if not isinstance(authorization, PilotAuthorization):
+            raise DeliveryError('PILOT_AUTHORIZATION_INVALID')
+        with self._tx() as con:
+            authorization.validate(self.policy, self.journal_id, now)
+            tag = authorization.tag(self.policy.secret)
+            old = con.execute('SELECT * FROM delivery_pilot WHERE id=1').fetchone()
+            if old and old['authorization_tag'] != tag:
+                raise DeliveryError('PILOT_AUTHORIZATION_ALREADY_BOUND')
+            if not old:
+                if con.execute('SELECT 1 FROM delivery_attempts LIMIT 1').fetchone():
+                    raise DeliveryError('PILOT_FRESH_JOURNAL_REQUIRED')
+                con.execute('INSERT INTO delivery_pilot VALUES(1,?,?,?,?,?,NULL,NULL)',
+                            (tag, authorization.event_key, authorization.fingerprint,
+                             timestamp(authorization.not_before).isoformat(),
+                             timestamp(authorization.expires_at).isoformat()))
+
     def begin_sending(self, key, attempt, now):
         with self._tx() as con:
             row = self._row(con, key)
@@ -210,6 +268,25 @@ class DeliveryJournal:
                 con.execute("UPDATE delivery_attempts SET status='NOT_SENT',updated_at=? WHERE attempt_id=?", (now.isoformat(), attempt))
                 self._audit(con, key, 'RESERVED', 'BLOCKED', 'OPERATOR_STOP', now)
                 return False
+            if self.policy.mode == 'SINGLE_EVENT_PILOT':
+                pilot = con.execute('SELECT * FROM delivery_pilot WHERE id=1').fetchone()
+                used_path = self.path.with_name(self.path.name + '.pilot-used')
+                if (not pilot or pilot['event_key'] != key
+                        or pilot['fingerprint'] != row['payload_fingerprint']
+                        or not timestamp(pilot['not_before']) <= now < timestamp(pilot['expires_at'])
+                        or pilot['consumed_attempt'] is not None or used_path.exists()):
+                    self._hold(con, row, 'PILOT_BUDGET_OR_AUTHORIZATION', now)
+                    return False
+                # A monotonic sidecar also blocks restoring a pre-attempt DB
+                # snapshot while preserving the live directory. Lost evidence
+                # is never interpreted as permission to grant another budget.
+                with used_path.open('x', encoding='ascii') as stream:
+                    stream.write(pilot['authorization_tag'] + ':' + attempt)
+                    stream.flush()
+                    import os
+                    os.fsync(stream.fileno())
+                con.execute('UPDATE delivery_pilot SET consumed_attempt=?,consumed_at=? WHERE id=1',
+                            (attempt, now.isoformat()))
             con.execute("UPDATE delivery_events SET delivery_status='SENDING',attempted_at=?,updated_at=? WHERE event_key=?",
                         (now.isoformat(), now.isoformat(), key))
             con.execute("UPDATE delivery_attempts SET status='SENDING',attempted_at=?,updated_at=? WHERE attempt_id=?",
@@ -243,6 +320,8 @@ class DeliveryJournal:
                                        (row['attempt_id'],)).fetchone()
             if not last_attempt or last_attempt[0] in ('RESERVED', 'NOT_SENT', 'BLOCKED'):
                 raise DeliveryError('RECEIPT_BEFORE_SENDING')
+            if row['delivery_status'] == 'UNKNOWN_DELIVERY' and not row['upload_id'] and recovery is None:
+                raise DeliveryError('RECOVERY_EVIDENCE_REQUIRED')
             recovery_tag = row['recovery_tag']
             if recovery is not None:
                 if (not isinstance(recovery, RecoveryEvidence)

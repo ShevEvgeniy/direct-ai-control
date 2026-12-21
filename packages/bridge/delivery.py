@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from .core import BridgeError, TARGET, event_reasons, packet, timestamp, unix_seconds, _digest
 
+GOAL_ID = '735997552'
 COUNTER = '64419943'
 STATES = ('BLOCKED', 'READY', 'RESERVED', 'SENDING', 'UPLOADED', 'PROCESSED',
           'LINKAGE_FAILURE', 'UNKNOWN_DELIVERY', 'REVIEW_REQUIRED', 'RECONCILED')
@@ -26,11 +27,13 @@ class DeliveryPolicy:
     dry_run: bool = True
     upload_enabled: bool = False
     lease_seconds: int = 60
+    mode: str = 'TRANSPORT_REHEARSAL'
 
     def __post_init__(self):
         if (not isinstance(self.secret, bytes) or len(self.secret) != 32
                 or not isinstance(self.portal, str) or not self.portal.strip()
                 or self.counter_id != COUNTER or self.target != TARGET
+                or self.mode not in ('TRANSPORT_REHEARSAL', 'SINGLE_EVENT_PILOT')
                 or self.namespace not in ('PRODUCTION_DELIVERY', 'MOCK_DELIVERY')
                 or self.dry_run is not True or self.upload_enabled is not False
                 or type(self.t0_approved) is not bool
@@ -88,6 +91,12 @@ def prepare_delivery(event, policy, now):
     if lower > now:
         blockers.append('T0_IN_FUTURE')
     blockers += event_reasons(event, policy.counter_id, lower, now, 20)
+    # First-pilot policy excludes old leads qualified after the boundary too.
+    try:
+        if timestamp(event['created']) <= lower or timestamp(event['first']) <= lower:
+            blockers.append('PRE_T0_CREATION_OR_QUALIFICATION')
+    except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
+        pass  # INVALID_TIME is already reported by event_reasons.
     fingerprint = body = first = None
     # Even a blocked business event may have a valid payload fingerprint. It is
     # used to detect later CRM changes without storing any source identifiers.
