@@ -31,3 +31,32 @@ business_mapping.json
 status_mapping.json
 attribution_status_mapping.json
 reports/ACC-003.4/
+
+# Private Conversion Bridge configuration, journals and diagnostic reports
+bridge.env
+bridge.env.init-lock
+acc005*.sqlite*
+reports/ACC-005.1/
+
+# Private qualification reviews, diagnostics and backup artifacts
+reports/ACC-005*/
+backups/ACC-005*/
+bridge-review*.jsonl
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+
+# Private ACC-006 evidence, delivery continuity and pilot authorization
+reports/ACC-006*/
+backups/ACC-006*/
+*.sqlite.identity
+*.sqlite.pilot-used
+*.sqlite3.identity
+*.sqlite3.pilot-used
+*.db.identity
+*.db.pilot-used
+pilot-authorization*.json
+pilot-candidate*.json
