@@ -24,12 +24,14 @@ class VisitIndex:
         self.complete = False
         self.coverage = {}
 
-    def add(self, counter, visit_id, client_id, when, *, paid_origin=False):
+    def add(self, counter, visit_id, client_id, when, *, paid_origin=False, campaign=None):
         identity = (str(counter), str(visit_id))
         item = {'counter': str(counter), 'client_id': client_id,
                 'time': when.isoformat(), 'unambiguous': True}
         if paid_origin is True:
             item['paid_origin'] = True
+            if campaign is not None and re.fullmatch('[1-9][0-9]*', campaign):
+                item['direct_campaign'] = campaign
         if identity in self.identities:
             if self.identities[identity] != item:
                 raise SourceError('CONFLICTING_VISIT_IDENTITY')
@@ -259,7 +261,7 @@ class MetrikaSource:
                             paid = (counter == self.settings.main_counter
                                     and row.get('ym:s:lastAdvEngine') == 'ya_direct'
                                     and bool(re.fullmatch('[1-9][0-9]*', campaign)))
-                            index.add(counter, vid, cid, when, paid_origin=paid)
+                            index.add(counter, vid, cid, when, paid_origin=paid, campaign=campaign if paid else None)
                 except SourceError:
                     raise
                 except Exception:
