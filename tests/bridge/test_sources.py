@@ -42,7 +42,9 @@ class FakeReader:
             if self.changed and ids:
                 rows[0]['DATE_MODIFY']='2026-12-16T09:01:00Z'
         elif method=='crm.deal.list':
-            rows=self.deals
+            rows=[row for row in self.deals
+                  if str(row['LEAD_ID']) in params['filter'].get('@LEAD_ID', [str(row['LEAD_ID'])])
+                  and str(row['CATEGORY_ID']) in params['filter'].get('@CATEGORY_ID', [str(row['CATEGORY_ID'])])]
         elif method=='crm.stagehistory.list':
             owner=params['filter']['OWNER_ID']
             assert owner in ('1','5'), 'Unknown or conflicting history requested'
