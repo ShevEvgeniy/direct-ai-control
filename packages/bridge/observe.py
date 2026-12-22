@@ -18,6 +18,8 @@ from .dry_run import prepare_snapshot
 from .metrika_source import FIELDS, SOURCE_FIELDS, MetrikaSource, VisitIndex
 from .sources import BitrixSource
 from .observer_direct import DirectCatalogue
+from .products import ProductMapping, ProductMappingError, PRODUCT_FIELDS, observe_products, unknown_products
+from .product_reports import product_files
 
 MSK = timezone(timedelta(hours=3))
 T0 = '2026-12-22T00:00:00+03:00'
@@ -73,7 +75,7 @@ def inspect(event, diag, index, now, catalogue=None):
     return 'DIRECT_REVIEW', campaign
 
 
-def observe(settings, now, crm, source, catalogue=None):
+def observe(settings, now, crm, source, catalogue=None, product_mapping=None):
     if (settings.main_counter, settings.control_counter, settings.target) != (
             COUNTER, '96671860', 'mikizol_qualified_lead'):
         raise ValueError('scope')
@@ -89,9 +91,12 @@ def observe(settings, now, crm, source, catalogue=None):
     report = dict(status='OBSERVED', since=lower.isoformat(), leads=snap.coverage['investigated'],
                   mik=snap.coverage['confirmed_mik'], cases=[], first_review=None,
                   scan='FULL_ELIGIBLE_COHORT_NO_48H_CHECKPOINT',
-                  channel_counts={key: 0 for key in CHANNELS})
+                  channel_counts={key: 0 for key in CHANNELS},
+                  product_mapping=dict(status='NO_MIK_CASES' if product_mapping else 'NOT_CONFIGURED',
+                                       version=product_mapping.version if product_mapping else 'UNAVAILABLE'))
     if not report['mik']:
         return report
+    product_records, report['product_mapping'] = observe_products(snap, crm, product_mapping)
     through = now.astimezone(MSK).date() - timedelta(days=1)
     try:
         source.validate()
@@ -131,6 +136,8 @@ def observe(settings, now, crm, source, catalogue=None):
             client_id_status='VALID' if valid_client_id(event.get('client_id')) else 'INVALID_OR_MISSING',
             business_rules=rules, reasons=list(dict.fromkeys(row['reasons']+[state])),
             ready_to_send=False, readiness='MANUAL_REVIEW_ONLY' if state == 'DIRECT_REVIEW' else 'HOLD'))
+        report['cases'][-1].update(product_records.get(event['request_key'],
+            unknown_products(report['product_mapping']['version'], report['product_mapping']['status'])))
         if state == 'DIRECT_REVIEW' and report['first_review'] is None:
             report['first_review'] = row['case_ref']
     return report
@@ -142,13 +149,14 @@ def save(directory, now, report):
     data = dict(report, run_id=run_id, checked=now.astimezone(MSK).isoformat(), t0=T0,
                 counter=COUNTER, goal=GOAL_ID, target=TARGET, upload_enabled=False,
                 dry_run=True, sender_exclusive='UNKNOWN', never_sent='UNKNOWN', sent=0)
+    cases = [dict(unknown_products(), **case) for case in data.get('cases', [])]
+    data['cases'] = cases
     raw = json.dumps(data, ensure_ascii=False, indent=2)
     if len(raw.encode('utf-8')) > 4*1024*1024:
         raise ValueError('REPORT_BYTES_BUDGET')
-    cases = data.get('cases', [])
     columns = ('ref', 'created', 'qualified', 'channel', 'campaign', 'campaign_type',
                'plausible_visits', 'relationship', 'commercial_need', 'deal_link',
-               'client_id_status', 'state', 'readiness', 'reasons', 'business_rules')
+               'client_id_status', 'state', 'readiness', 'reasons', 'business_rules') + PRODUCT_FIELDS
     stream = io.StringIO(newline='')
     writer = csv.DictWriter(stream, fieldnames=('run_id',)+columns)
     writer.writeheader()
@@ -159,7 +167,8 @@ def save(directory, now, report):
              'Проверено: '+data['checked'], 'Run: '+run_id, '',
              'DRY_RUN=true; UPLOAD_ENABLED=false; отправлено: 0.',
              'sender_exclusive=UNKNOWN; never_sent=UNKNOWN.', '',
-             'Каналы: '+json.dumps(data.get('channel_counts', {}), ensure_ascii=False), '']
+             'Каналы: '+json.dumps(data.get('channel_counts', {}), ensure_ascii=False),
+             'Товарная классификация: '+json.dumps(data.get('product_mapping', {}), ensure_ascii=False), '']
     if not cases:
         lines += ['Квалифицированных кандидатов в текущем снимке нет. Ожидание следующего запуска.', '']
     for row in cases:
@@ -170,11 +179,15 @@ def save(directory, now, report):
     # Publish JSON last; all three artifacts carry the same generation ID.
     outputs = [(directory/(run_id+'.json'), raw),
                (directory/'latest-report.md', '\n'.join(lines)),
-               (directory/'candidate-summary.csv', stream.getvalue()),
-               (directory/'latest.json', raw)]
+               (directory/'candidate-summary.csv', stream.getvalue())]
+    outputs += [(directory/name, content) for name, content in product_files(cases,
+        run_id=run_id, checked=data['checked'], status=data['status'],
+        mapping_version=(data.get('product_mapping') or {}).get('version')).items()]
+    outputs.append((directory/'latest.json', raw))
     for path, content in outputs:
         tmp = directory/(run_id+'-'+path.name+'.tmp')
-        tmp.write_text(content, encoding='utf-8')
+        with tmp.open('w', encoding='utf-8', newline='') as stream:
+            stream.write(content)
         tmp.replace(path)
     # Bounded local snapshot retention; never touch installation reports/subdirs.
     snapshots = sorted((p for p in directory.glob('*.json') if re.fullmatch('[a-f0-9]{32}.json', p.name)),
@@ -219,6 +232,12 @@ def main():
             save(directory, now, dict(status='RUNNING'))
             try:
                 settings = Settings.load(ROOT / 'config/bridge.env')
+                product_mapping = None
+                mapping_error = None
+                try:
+                    product_mapping = ProductMapping.load(ROOT / 'config/product_mapping.json')
+                except ProductMappingError as exc:
+                    mapping_error = str(exc)
                 if now <= timestamp(T0):
                     report = observe(settings, now, None, None)
                 else:
@@ -232,7 +251,9 @@ def main():
                     crm = BitrixSource(settings)
                     source = MetrikaSource(settings, env.get('YANDEX_METRICA_TOKEN'))
                     source.validate()
-                    report = observe(settings, now, crm, source, catalogue)
+                    report = observe(settings, now, crm, source, catalogue, product_mapping)
+                if mapping_error:
+                    report['product_mapping_load_error'] = mapping_error
             except Exception as exc:
                 code = str(exc)
                 report = dict(status='FAILED', error_type=type(exc).__name__,
