@@ -14,6 +14,9 @@ from .core import valid_client_id, timestamp
 from .sources import SourceError
 
 FIELDS = ('ym:s:visitID', 'ym:s:clientID', 'ym:s:dateTime')
+SOURCE_FIELDS = ('ym:s:lastAdvEngine', 'ym:s:lastDirectClickOrder',
+                 'ym:s:lastTrafficSource', 'ym:s:lastSearchEngineRoot',
+                 'ym:s:lastDirectPlatformType', 'ym:s:lastDirectConditionType')
 
 
 class VisitIndex:
@@ -24,14 +27,20 @@ class VisitIndex:
         self.complete = False
         self.coverage = {}
 
-    def add(self, counter, visit_id, client_id, when, *, paid_origin=False, campaign=None):
+    def add(self, counter, visit_id, client_id, when, *, paid_origin=False, campaign=None,
+            source_evidence=None):
         identity = (str(counter), str(visit_id))
         item = {'counter': str(counter), 'client_id': client_id,
                 'time': when.isoformat(), 'unambiguous': True}
         if paid_origin is True:
             item['paid_origin'] = True
-            if campaign is not None and re.fullmatch('[1-9][0-9]*', campaign):
+            if isinstance(campaign, str) and re.fullmatch('[1-9][0-9]*', campaign):
                 item['direct_campaign'] = campaign
+        if source_evidence is not None:
+            # Retain only small documented enum fields, never URLs or phrases.
+            item['source_evidence'] = {
+                key: value if isinstance(value, str) and re.fullmatch('[a-z_0-9]{1,40}', value) else ''
+                for key, value in source_evidence.items() if key in SOURCE_FIELDS}
         if identity in self.identities:
             if self.identities[identity] != item:
                 raise SourceError('CONFLICTING_VISIT_IDENTITY')
@@ -101,7 +110,7 @@ class MetrikaSource:
         if method == 'POST':
             if (not allowed_post or set(str(params.get('fields', '')).split(',')) != set(self.fields)
                     or not set(FIELDS) <= set(self.fields)
-                    or not set(self.fields) <= set(FIELDS) | {'ym:s:lastAdvEngine', 'ym:s:lastDirectClickOrder'}):
+                    or not set(self.fields) <= set(FIELDS) | set(SOURCE_FIELDS)):
                 raise SourceError('METRIKA_WRITE_BLOCKED')
         elif method != 'GET' or not allowed_get:
             raise SourceError('METRIKA_WRITE_BLOCKED')
@@ -188,6 +197,14 @@ class MetrikaSource:
                 job = min(usable, key=lambda j: (int(j.get('size') or 0), len(j.get('fields') or ())))
                 reused = True
             else:
+                pending = [j for j in available if j.get('source') == 'visits'
+                           and j.get('status') in ('created', 'processing', 'awaiting_retry')
+                           and str(j.get('date1', ''))[:10] <= first
+                           and str(j.get('date2', ''))[:10] >= last
+                           and set(self.fields) <= set(j.get('fields') or ())]
+                if pending:
+                    # Do not create another identical export after a delayed run.
+                    raise SourceError('LOGS_EXPORT_PENDING')
                 params = {'source': 'visits', 'date1': first, 'date2': last,
                           'fields': ','.join(self.fields)}
                 estimate = self.get(root + '/logrequests/evaluate', params).get('log_request_evaluation', {})
@@ -210,7 +227,8 @@ class MetrikaSource:
                 job = self.get(root + '/logrequest/' + rid).get('log_request', {})
                 if job.get('status') == 'processed':
                     break
-                if job.get('status') in ('failed', 'canceled', 'cleaned_by_user'):
+                if job.get('status') in ('failed', 'canceled', 'cleaned_by_user',
+                                       'processing_failed', 'cleaned_automatically_as_too_old'):
                     raise SourceError('LOGS_EXPORT_FAILED')
                 self.sleep(2)
             if not self.compatible(job, first, last, self.fields):
@@ -261,7 +279,10 @@ class MetrikaSource:
                             paid = (counter == self.settings.main_counter
                                     and row.get('ym:s:lastAdvEngine') == 'ya_direct'
                                     and bool(re.fullmatch('[1-9][0-9]*', campaign)))
-                            index.add(counter, vid, cid, when, paid_origin=paid, campaign=campaign if paid else None)
+                            index.add(counter, vid, cid, when, paid_origin=paid,
+                                      campaign=campaign if paid else None,
+                                      source_evidence={key: row.get(key, '') for key in SOURCE_FIELDS}
+                                      if any(key in self.fields for key in SOURCE_FIELDS[2:]) else None)
                 except SourceError:
                     raise
                 except Exception:

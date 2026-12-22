@@ -2,6 +2,7 @@ from dataclasses import replace
 from datetime import timedelta
 import json
 import pytest
+from types import SimpleNamespace
 
 from packages.bridge import observe as o
 from packages.bridge.metrika_source import VisitIndex
@@ -42,7 +43,9 @@ def test_weekend(settings,day,expected,tmp_path):
                 idx.add(o.COUNTER,'1','1234567890123456789',o.timestamp('2026-12-25T09:00:00Z'),
                         paid_origin=True,campaign='999')
             return idx
-    report=o.observe(cfg,now,crm,Logs())
+    catalogue=SimpleNamespace(campaigns={'999': {'type': 'TEXT_CAMPAIGN', 'main_counter_linked': True}},
+                              confirmed=lambda identity: str(identity)=='999')
+    report=o.observe(cfg,now,crm,Logs(),catalogue)
     assert report['cases'][0]['state']==expected
     assert bool(report['first_review']) == (day=='28')
     o.save(tmp_path, now, report)
