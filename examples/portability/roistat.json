@@ -1,0 +1,11 @@
+{
+  "provider": "roistat",
+  "account": "roistat-lab",
+  "columns": {
+    "project": "project",
+    "account": "account",
+    "ref": "order_ref",
+    "link": "origin_ref",
+    "value": "visit_ref"
+  }
+}

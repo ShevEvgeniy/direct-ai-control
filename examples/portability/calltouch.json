@@ -1,0 +1,11 @@
+{
+  "provider": "calltouch",
+  "account": "calltouch-lab",
+  "columns": {
+    "project": "project",
+    "account": "account",
+    "ref": "contact_ref",
+    "link": "event_ref",
+    "value": "session_ref"
+  }
+}

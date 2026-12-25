@@ -2,6 +2,10 @@
 
 MVP system for Yandex Direct management.
 
+**[Продолжить работу с Liberty](docs/handoff/START.md)** · [Опись](docs/handoff/INVENTORY.md) · [Восстановление](docs/handoff/RESTORE.md) · [Замена CRM и коллтрекинга](docs/handoff/PROVIDERS.md)
+
+Автономный пример без ключей и сети — `python -B -m packages.portability demo --crm amocrm --tracking calltouch`. Для нового кабинета сначала прочитайте инструкцию выше. Старые настройки ниже относятся к исходному проекту.
+
 ## Phase plan
 
 [План развития и сроки](docs/ROADMAP.md) · [Статус и очередь работ](docs/PROJECT_STATUS.md) · [Порядок запуска и KPI](docs/IMPLEMENTATION_PLAN.md)

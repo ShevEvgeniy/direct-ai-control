@@ -1,0 +1,15 @@
+{
+  "provider": "amocrm",
+  "account": "amocrm-lab",
+  "columns": {
+    "project": "project",
+    "account": "account",
+    "ref": "deal_ref",
+    "link": "origin_ref",
+    "value": "step"
+  },
+  "status_map": {
+    "accepted": "yes",
+    "closed": "no"
+  }
+}

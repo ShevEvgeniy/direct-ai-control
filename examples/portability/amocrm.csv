@@ -1,0 +1,6 @@
+project,account,deal_ref,origin_ref,step
+demo,amocrm-lab,L1,A,accepted
+demo,amocrm-lab,L2,B,closed
+demo,amocrm-lab,L3,C,pending
+demo,amocrm-lab,L4,,accepted
+demo,amocrm-lab,L1,A,accepted

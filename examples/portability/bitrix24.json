@@ -1,0 +1,15 @@
+{
+  "provider": "bitrix24",
+  "account": "bitrix24-lab",
+  "columns": {
+    "project": "project",
+    "account": "account",
+    "ref": "lead_ref",
+    "link": "event_ref",
+    "value": "stage"
+  },
+  "status_map": {
+    "reviewed": "yes",
+    "reject": "no"
+  }
+}

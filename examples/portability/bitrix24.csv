@@ -1,0 +1,6 @@
+project,account,lead_ref,event_ref,stage
+demo,bitrix24-lab,L1,A,reviewed
+demo,bitrix24-lab,L2,B,reject
+demo,bitrix24-lab,L3,C,pending
+demo,bitrix24-lab,L4,,reviewed
+demo,bitrix24-lab,L1,A,reviewed

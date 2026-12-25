@@ -1,0 +1,79 @@
+{
+  "docs/acc-004": {
+    "sha": "282800638e954d1ca5d78b5c9ace45ed905f05fd",
+    "files": 94,
+    "extra": 0,
+    "missing": 54,
+    "changed": 7
+  },
+  "docs/acc-plan-001": {
+    "sha": "e578d74040e75b98916a99fc14d236e1f1ac3b50",
+    "files": 54,
+    "extra": 0,
+    "missing": 94,
+    "changed": 6
+  },
+  "docs/business-scope-003": {
+    "sha": "00ac5b9919f1bee7939533b87fcdd43560277e10",
+    "files": 94,
+    "extra": 0,
+    "missing": 54,
+    "changed": 5
+  },
+  "feature/acc-003-1-bitrix24-diagnostics": {
+    "sha": "77716da56d220f485300d3f429536bec79ae7658",
+    "files": 64,
+    "extra": 0,
+    "missing": 84,
+    "changed": 7
+  },
+  "feature/acc-003-4-2-1-attribution-quality": {
+    "sha": "5361f639a38ac76487992ae0fff980b4a511074c",
+    "files": 93,
+    "extra": 0,
+    "missing": 55,
+    "changed": 6
+  },
+  "feature/acc-003-4-crm-data-quality": {
+    "sha": "0826330c8aef8c8d61f38aa579d3f51ee117b8a4",
+    "files": 77,
+    "extra": 0,
+    "missing": 71,
+    "changed": 11
+  },
+  "feature/acc-005-bridge": {
+    "sha": "c13cf34b0f373032824af04518d844414428f130",
+    "files": 138,
+    "extra": 0,
+    "missing": 10,
+    "changed": 0
+  },
+  "feature/acc-006-3-2-6-1-15-are-core": {
+    "sha": "1b867b9d373f789226a7bb4c685c9b84ab3dbf37",
+    "files": 148,
+    "extra": 0,
+    "missing": 0,
+    "changed": 0
+  },
+  "feature/acc-006-3-2-observer": {
+    "sha": "0ea100f2e7f84c8ed6dde96ca3b5aa6a4e1e644f",
+    "files": 148,
+    "extra": 10,
+    "missing": 10,
+    "changed": 6
+  },
+  "feature/ui-001-liberty-control-direct": {
+    "sha": "77e626012af2b6e024e270ab7790514593664c50",
+    "files": 139,
+    "extra": 1,
+    "missing": 10,
+    "changed": 0
+  },
+  "main": {
+    "sha": "fcea666ffcf855067a8739a30ceca15920537fa1",
+    "files": 148,
+    "extra": 0,
+    "missing": 0,
+    "changed": 0
+  }
+}
