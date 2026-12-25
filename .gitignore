@@ -60,3 +60,6 @@ backups/ACC-006*/
 *.db.pilot-used
 pilot-authorization*.json
 pilot-candidate*.json
+
+# Private CRM product configuration
+product_mapping*.json
